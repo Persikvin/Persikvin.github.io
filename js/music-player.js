@@ -1,509 +1,703 @@
 // Музыкальный плеер
-const audioPlayer = new Audio();
-let isPlaying = false;
-let currentTrackIndex = 0;
+(function () {
+    'use strict';
 
-// Плейлист (замените на свои треки)
-const playlist = [
-    {
-        title: "Space Ashole",
-        artist: "Space Station 13",
-        src: "audio/Space_Asshole.mp3"
-    },
-    {
-        title: "Где моя нога", 
-        artist: "Серёга Пират",
-        src: "audio/gde_my_leg.mp3"
-    },
-    {
-        title: "Space Song", 
-        artist: "Beach House",
-        src: "audio/Beach House - Space Song.mp3"
-    },
-    {
-        title: "breakcore",
-        artist: "Неизвестно", 
-        src: "audio/breakcore.mp3"
+    const TRACKS = [
+        {
+            title: 'Space Ashole',
+            artist: 'Space Station 13',
+            src: 'audio/Space_Asshole.mp3'
+        },
+        {
+            title: 'Где моя нога',
+            artist: 'Серёга Пират',
+            src: 'audio/gde_my_leg.mp3'
+        },
+        {
+            title: 'Space Song',
+            artist: 'Beach House',
+            src: 'audio/Beach House - Space Song.mp3'
+        },
+        {
+            title: 'breakcore',
+            artist: 'Неизвестно',
+            src: 'audio/breakcore.mp3',
+            effect: true
+        }
+    ];
+    const EFFECT_TRACK = 'breakcore';
+    const VOLUME_KEY = 'persikvin.player.volume';
+    const DEFAULT_VOLUME = 0.7;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
     }
-];
 
-// Элементы плеера
-const playPauseBtn = document.getElementById('play-pause-btn');
-const prevBtn = document.getElementById('prev-btn');
-const nextBtn = document.getElementById('next-btn');
-const progressBar = document.getElementById('progress-bar');
-const progressContainer = document.getElementById('progress-container');
-const currentTimeEl = document.getElementById('current-time');
-const durationEl = document.getElementById('duration');
-const currentTrackEl = document.getElementById('current-track');
-const currentArtistEl = document.getElementById('current-artist');
-const volumeSlider = document.getElementById('volume-slider');
-const volumeLevel = document.getElementById('volume-level');
-const playlistEl = document.getElementById('playlist');
-
-// Инициализация плеера
-function initPlayer() {
-    initEffects();
-    animateGlitch();
-    // Заполняем плейлист
-    playlist.forEach((track, index) => {
-        const item = document.createElement('div');
-        item.className = 'playlist-item';
-        if (index === 0) item.classList.add('active');
-        item.textContent = `${track.title} - ${track.artist}`;
-        item.addEventListener('click', () => playTrack(index));
-        playlistEl.appendChild(item);
-    });
-    
-    // Устанавливаем громкость
-    audioPlayer.volume = 0.7;
-    updateVolumeDisplay();
-    
-    // Загружаем первый трек
-    loadTrack(currentTrackIndex);
-    
-    // События плеера
-    playPauseBtn.addEventListener('click', togglePlay);
-    prevBtn.addEventListener('click', prevTrack);
-    nextBtn.addEventListener('click', nextTrack);
-    
-    progressContainer.addEventListener('click', setProgress);
-    volumeSlider.addEventListener('click', setVolume);
-    
-    audioPlayer.addEventListener('timeupdate', updateProgress);
-    audioPlayer.addEventListener('ended', nextTrack);
-    audioPlayer.addEventListener('loadedmetadata', () => {
-        durationEl.textContent = formatTime(audioPlayer.duration);
-    });
-}
-
-function loadTrack(index) {
-    const track = playlist[index];
-    audioPlayer.src = track.src;
-    currentTrackEl.textContent = track.title;
-    currentArtistEl.textContent = track.artist;
-
-    // Обновляем эффекты для этого трека
-    updateEffects(track.title);
-    
-    // Обновляем активный элемент плейлиста
-    document.querySelectorAll('.playlist-item').forEach((item, i) => {
-        item.classList.toggle('active', i === index);
-    });
-}
-
-function togglePlay() {
-    if (isPlaying) {
-        audioPlayer.pause();
-        playPauseBtn.textContent = '▶';
-    } else {
-        audioPlayer.play();
-        playPauseBtn.textContent = '⏸';
+    function formatTime(seconds) {
+        if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
+        const total = Math.floor(seconds);
+        const minutes = Math.floor(total / 60);
+        const secs = total % 60;
+        return minutes + ':' + String(secs).padStart(2, '0');
     }
-    isPlaying = !isPlaying;
-}
 
-function playTrack(index) {
-    if (currentTrackIndex !== index) {
-        currentTrackIndex = index;
-        loadTrack(index);
-    }
-    if (!isPlaying) {
-        togglePlay();
-    }
-}
+    function initPlayer() {
+        const root = document.getElementById('music-player');
+        if (!root) return;
 
-function prevTrack() {
-    currentTrackIndex--;
-    if (currentTrackIndex < 0) {
-        currentTrackIndex = playlist.length - 1;
-    }
-    loadTrack(currentTrackIndex);
-    if (isPlaying) {
-        audioPlayer.play();
-    }
-}
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const progressBar = document.getElementById('progress-bar');
+        const progressContainer = document.getElementById('progress-container');
+        const currentTimeEl = document.getElementById('current-time');
+        const durationEl = document.getElementById('duration');
+        const currentTrackEl = document.getElementById('current-track');
+        const currentArtistEl = document.getElementById('current-artist');
+        const volumeSlider = document.getElementById('volume-slider');
+        const volumeLevel = document.getElementById('volume-level');
+        const muteBtn = document.getElementById('mute-btn');
+        const playlistEl = document.getElementById('playlist');
+        if (!playPauseBtn || !progressContainer || !playlistEl) return;
 
-function nextTrack() {
-    currentTrackIndex++;
-    if (currentTrackIndex >= playlist.length) {
-        currentTrackIndex = 0;
-    }
-    loadTrack(currentTrackIndex);
-    if (isPlaying) {
-        audioPlayer.play();
-    }
-}
+        const audio = new Audio();
+        audio.preload = 'metadata';
 
-function updateProgress() {
-    const { currentTime, duration } = audioPlayer;
-    const progressPercent = (currentTime / duration) * 100;
-    progressBar.style.width = `${progressPercent}%`;
-    currentTimeEl.textContent = formatTime(currentTime);
-}
+        let trackIndex = 0;
+        let isSeeking = false;
+        let playlistButtons = [];
 
-function setProgress(e) {
-    const width = this.clientWidth;
-    const clickX = e.offsetX;
-    const duration = audioPlayer.duration;
-    audioPlayer.currentTime = (clickX / width) * duration;
-}
+        function safeStorageGet(key) {
+            try {
+                return window.localStorage.getItem(key);
+            } catch (error) {
+                return null;
+            }
+        }
 
-function setVolume(e) {
-    const width = this.clientWidth;
-    const clickX = e.offsetX;
-    const volume = clickX / width;
-    audioPlayer.volume = volume;
-    updateVolumeDisplay();
-}
+        function safeStorageSet(key, value) {
+            try {
+                window.localStorage.setItem(key, value);
+            } catch (error) {
+                // localStorage может быть недоступен (приватный режим и т.п.)
+            }
+        }
 
-function updateVolumeDisplay() {
-    const volume = audioPlayer.volume;
-    volumeLevel.style.width = `${volume * 100}%`;
-}
+        /* ---------- Плейлист ---------- */
 
-function formatTime(seconds) {
-    const min = Math.floor(seconds / 60);
-    const sec = Math.floor(seconds % 60);
-    return `${min}:${sec < 10 ? '0' : ''}${sec}`;
-}
-// Эффекты только для breakcore
-const effectTrack = "breakcore";
+        function renderPlaylist() {
+            playlistEl.textContent = '';
+            playlistButtons = TRACKS.map(function (track, index) {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'playlist-item';
+                item.dataset.index = String(index);
 
-// Элементы для эффектов
-let glitchCanvas, glitchCtx;
-let crtFilter, scanlines;
-let currentEffects = false;
+                const num = document.createElement('span');
+                num.className = 'playlist-index';
+                num.textContent = String(index + 1).padStart(2, '0');
 
-function initEffects() {
-    // Создаём canvas для глитч-эффектов
-    glitchCanvas = document.createElement('canvas');
-    glitchCtx = glitchCanvas.getContext('2d');
-    glitchCanvas.style.position = 'fixed';
-    glitchCanvas.style.top = '0';
-    glitchCanvas.style.left = '0';
-    glitchCanvas.style.width = '100%';
-    glitchCanvas.style.height = '100%';
-    glitchCanvas.style.pointerEvents = 'none';
-    glitchCanvas.style.zIndex = '9999';
-    glitchCanvas.style.opacity = '0';
-    glitchCanvas.style.transition = 'opacity 1s ease';
-    document.body.appendChild(glitchCanvas);
-    
-    resizeGlitchCanvas();
-    window.addEventListener('resize', resizeGlitchCanvas);
-    
-    // Создаём элементы для CRT эффекта
-    crtFilter = document.createElement('div');
-    crtFilter.style.position = 'fixed';
-    crtFilter.style.top = '0';
-    crtFilter.style.left = '0';
-    crtFilter.style.width = '100%';
-    crtFilter.style.height = '100%';
-    crtFilter.style.pointerEvents = 'none';
-    crtFilter.style.zIndex = '10000';
-    crtFilter.style.opacity = '0';
-    crtFilter.style.transition = 'opacity 1s ease';
-    crtFilter.style.background = `radial-gradient(
-        ellipse at center,
-        transparent 0%,
-        rgba(0, 0, 0, 0.3) 60%,
-        rgba(0, 0, 0, 0.6) 100%
-    )`;
-    crtFilter.style.mixBlendMode = 'multiply';
-    document.body.appendChild(crtFilter);
-    
-    // Создаём scanlines
-    scanlines = document.createElement('div');
-    scanlines.style.position = 'fixed';
-    scanlines.style.top = '0';
-    scanlines.style.left = '0';
-    scanlines.style.width = '100%';
-    scanlines.style.height = '100%';
-    scanlines.style.background = `repeating-linear-gradient(
-        0deg,
-        rgba(0, 0, 0, 0.1),
-        rgba(0, 0, 0, 0.1) 1px,
-        transparent 1px,
-        transparent 3px
-    )`;
-    scanlines.style.pointerEvents = 'none';
-    scanlines.style.zIndex = '10001';
-    scanlines.style.opacity = '0';
-    scanlines.style.transition = 'opacity 1s ease';
-    document.body.appendChild(scanlines);
-}
+                const info = document.createElement('span');
+                info.className = 'playlist-info';
 
-function resizeGlitchCanvas() {
-    glitchCanvas.width = window.innerWidth;
-    glitchCanvas.height = window.innerHeight;
-}
+                const title = document.createElement('span');
+                title.className = 'playlist-title';
+                title.textContent = track.title;
 
-function updateEffects(trackTitle) {
-    const shouldEnable = trackTitle === effectTrack;
-    
-    if (shouldEnable && !currentEffects) {
-        // Плавное включение эффектов
-        glitchCanvas.style.opacity = '0.9';
-        crtFilter.style.opacity = '0.4';
-        scanlines.style.opacity = '0.6';
-        currentEffects = true;
-    } else if (!shouldEnable && currentEffects) {
-        // Плавное выключение эффектов
-        glitchCanvas.style.opacity = '0';
-        crtFilter.style.opacity = '0';
-        scanlines.style.opacity = '0';
-        currentEffects = false;
-    }
-}
+                const artist = document.createElement('span');
+                artist.className = 'playlist-artist';
+                artist.textContent = track.artist;
 
-function animateGlitch() {
-    if (currentEffects) {
-        // Полная очистка canvas
-        glitchCtx.clearRect(0, 0, glitchCanvas.width, glitchCanvas.height);
-        
-        // РАЗНОЦВЕТНЫЕ ГЛИТЧИ
-        
-        // 1. RGB split с разными цветами
-        if (Math.random() < 0.5) {
-            const rShift = -10 + Math.random() * 20;
-            const gShift = -10 + Math.random() * 20;
-            const bShift = -10 + Math.random() * 20;
-            
-            // Красный канал
-            glitchCtx.globalCompositeOperation = 'screen';
-            glitchCtx.filter = 'brightness(2)';
-            glitchCtx.globalAlpha = 0.6;
-            glitchCtx.drawImage(
-                mathCanvas,
-                0, 0, glitchCanvas.width, glitchCanvas.height,
-                rShift, 0, glitchCanvas.width, glitchCanvas.height
+                info.appendChild(title);
+                info.appendChild(artist);
+
+                const eq = document.createElement('span');
+                eq.className = 'playlist-eq';
+                eq.setAttribute('aria-hidden', 'true');
+                eq.innerHTML = '<i></i><i></i><i></i>';
+
+                item.appendChild(num);
+                item.appendChild(info);
+                item.appendChild(eq);
+
+                item.addEventListener('click', function () {
+                    if (trackIndex === index) {
+                        togglePlay();
+                    } else {
+                        selectTrack(index, true);
+                    }
+                });
+
+                playlistEl.appendChild(item);
+                return item;
+            });
+        }
+
+        function updatePlaylistState() {
+            playlistButtons.forEach(function (button, index) {
+                const active = index === trackIndex;
+                button.classList.toggle('active', active);
+                if (active) {
+                    button.setAttribute('aria-current', 'true');
+                } else {
+                    button.removeAttribute('aria-current');
+                }
+            });
+        }
+
+        /* ---------- Состояние плеера ---------- */
+
+        function setPlayingUI(playing) {
+            root.classList.toggle('is-playing', playing);
+            const label = playing ? 'Пауза' : 'Воспроизвести';
+            playPauseBtn.setAttribute('aria-label', label);
+            playPauseBtn.title = label;
+            if ('mediaSession' in navigator) {
+                try {
+                    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+                } catch (error) {
+                    // ignore
+                }
+            }
+        }
+
+        function renderProgress(forcedRatio) {
+            const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+            const current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+            const ratio = forcedRatio !== undefined
+                ? clamp(forcedRatio, 0, 1)
+                : (duration > 0 ? clamp(current / duration, 0, 1) : 0);
+            const time = forcedRatio !== undefined ? ratio * duration : current;
+
+            progressBar.style.width = (ratio * 100).toFixed(2) + '%';
+            currentTimeEl.textContent = formatTime(time);
+            progressContainer.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+            progressContainer.setAttribute(
+                'aria-valuetext',
+                formatTime(time) + ' из ' + formatTime(duration)
             );
-            
-            // Зелёный канал
-            glitchCtx.filter = 'brightness(1.5)';
-            glitchCtx.globalAlpha = 0.5;
-            glitchCtx.drawImage(
-                mathCanvas,
-                0, 0, glitchCanvas.width, glitchCanvas.height,
-                gShift, 2, glitchCanvas.width, glitchCanvas.height
-            );
-            
-            // Синий канал
-            glitchCtx.filter = 'brightness(1.8)';
-            glitchCtx.globalAlpha = 0.5;
-            glitchCtx.drawImage(
-                mathCanvas,
-                0, 0, glitchCanvas.width, glitchCanvas.height,
-                bShift, -2, glitchCanvas.width, glitchCanvas.height
-            );
-            
-            glitchCtx.filter = 'none';
-            glitchCtx.globalAlpha = 1;
-            glitchCtx.globalCompositeOperation = 'source-over';
         }
-        
-        // 2. Неоновые цветовые сдвиги
-        if (Math.random() < 0.4) {
-            const colors = [
-                'rgba(255, 0, 0, 0.4)',    // Красный
-                'rgba(0, 255, 0, 0.4)',    // Зелёный
-                'rgba(0, 0, 255, 0.4)',    // Синий
-                'rgba(255, 255, 0, 0.4)',  // Жёлтый
-                'rgba(255, 0, 255, 0.4)',  // Пурпурный
-                'rgba(0, 255, 255, 0.4)'   // Голубой
-            ];
-            
-            const color = colors[Math.floor(Math.random() * colors.length)];
-            const shiftX = (Math.random() - 0.5) * 80;
-            const shiftY = (Math.random() - 0.5) * 40;
-            
-            // Цветное наложение
-            glitchCtx.globalCompositeOperation = 'screen';
-            glitchCtx.fillStyle = color;
-            glitchCtx.fillRect(0, 0, glitchCanvas.width, glitchCanvas.height);
-            
-            glitchCtx.globalAlpha = 0.7;
-            glitchCtx.drawImage(
-                mathCanvas,
-                0, 0, glitchCanvas.width, glitchCanvas.height,
-                shiftX, shiftY, glitchCanvas.width, glitchCanvas.height
-            );
-            glitchCtx.globalAlpha = 1;
-            glitchCtx.globalCompositeOperation = 'source-over';
+
+        function handleDurationChange() {
+            durationEl.textContent = formatTime(audio.duration);
+            if (!isSeeking) renderProgress();
         }
-        
-        // 3. Цифровой шум с цветами VHS
-        if (Math.random() < 0.3) {
-            const noiseColors = [
-                'rgba(255, 50, 50, 0.1)',    // Красный шум
-                'rgba(50, 255, 50, 0.1)',    // Зелёный шум
-                'rgba(50, 50, 255, 0.1)',    // Синий шум
-                'rgba(255, 255, 100, 0.1)'   // Жёлтый шум
-            ];
-            
-            for (let i = 0; i < 200; i++) {
-                const x = Math.random() * glitchCanvas.width;
-                const y = Math.random() * glitchCanvas.height;
-                const width = 1 + Math.random() * 10;
-                const height = 1 + Math.random() * 5;
-                const color = noiseColors[Math.floor(Math.random() * noiseColors.length)];
-                
-                glitchCtx.fillStyle = color;
-                glitchCtx.fillRect(x, y, width, height);
+
+        function seekFromRatio(ratio) {
+            const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+            if (duration <= 0) return;
+            const safeRatio = clamp(ratio, 0, 1);
+            try {
+                audio.currentTime = safeRatio * duration;
+            } catch (error) {
+                // ignore
+            }
+            renderProgress(safeRatio);
+        }
+
+        function playAudio() {
+            const promise = audio.play();
+            if (promise && typeof promise.then === 'function') {
+                promise.catch(function (error) {
+                    if (error && error.name === 'AbortError') return;
+                    root.classList.add('has-error');
+                    currentArtistEl.textContent = 'Не удалось воспроизвести трек';
+                    setPlayingUI(false);
+                });
             }
         }
-        
-        // 4. Цветные горизонтальные полосы
-        if (Math.random() < 0.25) {
-            const stripeColors = [
-                'rgba(255, 0, 0, 0.3)',      // Красный
-                'rgba(0, 255, 0, 0.3)',      // Зелёный
-                'rgba(0, 0, 255, 0.3)',      // Синий
-                'rgba(255, 255, 0, 0.3)',    // Жёлтый
-                'rgba(255, 0, 255, 0.3)'     // Пурпурный
-            ];
-            
-            const stripeCount = 3 + Math.floor(Math.random() * 8);
-            for (let i = 0; i < stripeCount; i++) {
-                const y = Math.random() * glitchCanvas.height;
-                const height = 1 + Math.random() * 8;
-                const color = stripeColors[Math.floor(Math.random() * stripeColors.length)];
-                const shiftX = (Math.random() - 0.5) * 30;
-                
-                glitchCtx.fillStyle = color;
-                glitchCtx.fillRect(0, y, glitchCanvas.width, height);
-                
-                // Смещённая копия полосы
-                glitchCtx.globalAlpha = 0.6;
-                glitchCtx.drawImage(
-                    mathCanvas,
-                    0, y, glitchCanvas.width, height,
-                    shiftX, y, glitchCanvas.width, height
-                );
-                glitchCtx.globalAlpha = 1;
-            }
+
+        function pauseAudio() {
+            audio.pause();
         }
-        
-        // 5. Psychedelic цветовые искажения
-        if (Math.random() < 0.2) {
-            const waveIntensity = Math.random() * 20;
-            const colorPhase = Math.random() * Math.PI * 2;
-            
-            for (let channel = 0; channel < 3; channel++) {
-                const channelShift = Math.sin(colorPhase + channel * Math.PI * 2/3) * waveIntensity;
-                
-                glitchCtx.globalCompositeOperation = channel === 0 ? 'screen' : 
-                                                   channel === 1 ? 'screen' : 'screen';
-                glitchCtx.globalAlpha = 0.3;
-                
-                const channelColors = [
-                    'rgba(255, 0, 0, 0.5)',    // Красный
-                    'rgba(0, 255, 0, 0.5)',    // Зелёный  
-                    'rgba(0, 0, 255, 0.5)'     // Синий
-                ];
-                
-                glitchCtx.fillStyle = channelColors[channel];
-                glitchCtx.fillRect(0, 0, glitchCanvas.width, glitchCanvas.height);
-                
-                glitchCtx.drawImage(
-                    mathCanvas,
-                    0, 0, glitchCanvas.width, glitchCanvas.height,
-                    channelShift, Math.sin(Date.now() * 0.01 + channel) * 5, 
-                    glitchCanvas.width, glitchCanvas.height
-                );
-            }
-            glitchCtx.globalAlpha = 1;
-            glitchCtx.globalCompositeOperation = 'source-over';
-        }
-        
-        // 6. Цветные блочные артефакты
-        if (Math.random() < 0.35) {
-            const blockSize = 10 + Math.random() * 40;
-            const blockCount = 5 + Math.floor(Math.random() * 15);
-            
-            const blockColors = [
-                'rgba(255, 100, 100, 0.8)',   // Светло-красный
-                'rgba(100, 255, 100, 0.8)',   // Светло-зелёный
-                'rgba(100, 100, 255, 0.8)',   // Светло-синий
-                'rgba(255, 255, 100, 0.8)',   // Светло-жёлтый
-                'rgba(255, 100, 255, 0.8)'    // Светло-пурпурный
-            ];
-            
-            for (let i = 0; i < blockCount; i++) {
-                const x = Math.random() * glitchCanvas.width;
-                const y = Math.random() * glitchCanvas.height;
-                const color = blockColors[Math.floor(Math.random() * blockColors.length)];
-                const shiftX = (Math.random() - 0.5) * 50;
-                const shiftY = (Math.random() - 0.5) * 30;
-                
-                // Цветной блок
-                glitchCtx.fillStyle = color;
-                glitchCtx.fillRect(x, y, blockSize, blockSize);
-                
-                // Смещённый контент под блоком
-                glitchCtx.globalAlpha = 0.9;
-                glitchCtx.drawImage(
-                    mathCanvas,
-                    x, y, blockSize, blockSize,
-                    x + shiftX, y + shiftY, blockSize, blockSize
-                );
-                glitchCtx.globalAlpha = 1;
-            }
-        }
-        
-        // 7. Мерцающие пиксели радужных цветов
-        if (Math.random() < 0.15) {
-            const pixelCount = 100 + Math.floor(Math.random() * 400);
-            
-            for (let i = 0; i < pixelCount; i++) {
-                const x = Math.floor(Math.random() * glitchCanvas.width);
-                const y = Math.floor(Math.random() * glitchCanvas.height);
-                
-                // Случайный яркий цвет
-                const r = Math.random() > 0.5 ? 255 : 0;
-                const g = Math.random() > 0.5 ? 255 : 0;
-                const b = Math.random() > 0.5 ? 255 : 0;
-                const alpha = 0.3 + Math.random() * 0.7;
-                
-                glitchCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-                glitchCtx.fillRect(x, y, 1, 1);
-            }
-        }
-        
-        // 8. Градиентные цветовые наложения
-        if (Math.random() < 0.1) {
-            const gradientType = Math.floor(Math.random() * 3);
-            let gradient;
-            
-            if (gradientType === 0) {
-                // Радужный градиент
-                gradient = glitchCtx.createLinearGradient(0, 0, glitchCanvas.width, 0);
-                gradient.addColorStop(0, 'rgba(255, 0, 0, 0.2)');
-                gradient.addColorStop(0.5, 'rgba(0, 255, 0, 0.2)');
-                gradient.addColorStop(1, 'rgba(0, 0, 255, 0.2)');
-            } else if (gradientType === 1) {
-                // Неоновый градиент
-                gradient = glitchCtx.createRadialGradient(
-                    glitchCanvas.width/2, glitchCanvas.height/2, 0,
-                    glitchCanvas.width/2, glitchCanvas.height/2, glitchCanvas.width/2
-                );
-                gradient.addColorStop(0, 'rgba(255, 0, 255, 0.3)');
-                gradient.addColorStop(1, 'rgba(0, 255, 255, 0.3)');
+
+        function togglePlay() {
+            if (audio.paused) {
+                playAudio();
             } else {
-                // Тёплый градиент
-                gradient = glitchCtx.createLinearGradient(0, 0, 0, glitchCanvas.height);
-                gradient.addColorStop(0, 'rgba(255, 100, 0, 0.2)');
-                gradient.addColorStop(1, 'rgba(255, 255, 0, 0.2)');
+                pauseAudio();
             }
-            
-            glitchCtx.globalCompositeOperation = 'overlay';
-            glitchCtx.fillStyle = gradient;
-            glitchCtx.fillRect(0, 0, glitchCanvas.width, glitchCanvas.height);
-            glitchCtx.globalCompositeOperation = 'source-over';
         }
-        
+
+        function selectTrack(index, autoplay) {
+            const nextIndex = ((index % TRACKS.length) + TRACKS.length) % TRACKS.length;
+            trackIndex = nextIndex;
+            const track = TRACKS[trackIndex];
+
+            root.classList.remove('has-error');
+            currentTrackEl.textContent = track.title;
+            currentArtistEl.textContent = track.artist;
+
+            isSeeking = false;
+            progressContainer.classList.remove('is-scrubbing');
+
+            audio.src = track.src;
+            audio.load();
+
+            durationEl.textContent = '0:00';
+            renderProgress(0);
+            updatePlaylistState();
+            updateEffects(track);
+            updateMediaSession(track);
+
+            if (autoplay) playAudio();
+        }
+
+        function prevTrack() {
+            if (audio.currentTime > 3 && Number.isFinite(audio.duration) && audio.duration > 3) {
+                audio.currentTime = 0;
+                renderProgress();
+                return;
+            }
+            const wasPlaying = !audio.paused && !audio.ended;
+            selectTrack(trackIndex - 1, wasPlaying);
+        }
+
+        function nextTrack() {
+            const wasPlaying = !audio.paused && !audio.ended;
+            selectTrack(trackIndex + 1, wasPlaying);
+        }
+
+        /* ---------- Управление слайдерами (мышь, тач, клавиатура) ---------- */
+
+        function ratioFromPointer(event, element) {
+            const rect = element.getBoundingClientRect();
+            if (!rect.width) return 0;
+            return clamp((event.clientX - rect.left) / rect.width, 0, 1);
+        }
+
+        function bindSlider(element, handlers) {
+            element.addEventListener('pointerdown', function (event) {
+                if (event.pointerType === 'mouse' && event.button !== 0) return;
+                event.preventDefault();
+                try {
+                    element.setPointerCapture(event.pointerId);
+                } catch (error) {
+                    // ignore
+                }
+                element.classList.add('is-scrubbing');
+                handlers.start(ratioFromPointer(event, element));
+            });
+
+            element.addEventListener('pointermove', function (event) {
+                if (!element.classList.contains('is-scrubbing')) return;
+                handlers.move(ratioFromPointer(event, element));
+            });
+
+            function end(event) {
+                if (!element.classList.contains('is-scrubbing')) return;
+                element.classList.remove('is-scrubbing');
+                try {
+                    element.releasePointerCapture(event.pointerId);
+                } catch (error) {
+                    // ignore
+                }
+                handlers.end();
+            }
+
+            element.addEventListener('pointerup', end);
+            element.addEventListener('pointercancel', end);
+            element.addEventListener('lostpointercapture', function () {
+                if (element.classList.contains('is-scrubbing')) {
+                    element.classList.remove('is-scrubbing');
+                    handlers.end();
+                }
+            });
+        }
+
+        bindSlider(progressContainer, {
+            start: function (ratio) {
+                isSeeking = true;
+                seekFromRatio(ratio);
+            },
+            move: function (ratio) {
+                seekFromRatio(ratio);
+            },
+            end: function () {
+                isSeeking = false;
+                renderProgress();
+            }
+        });
+
+        progressContainer.addEventListener('keydown', function (event) {
+            const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+            if (duration <= 0) return;
+            let handled = true;
+            switch (event.key) {
+                case 'ArrowRight':
+                case 'ArrowUp':
+                    audio.currentTime = Math.min(duration, audio.currentTime + 5);
+                    break;
+                case 'ArrowLeft':
+                case 'ArrowDown':
+                    audio.currentTime = Math.max(0, audio.currentTime - 5);
+                    break;
+                case 'Home':
+                    audio.currentTime = 0;
+                    break;
+                case 'End':
+                    audio.currentTime = Math.max(0, duration - 0.01);
+                    break;
+                default:
+                    handled = false;
+            }
+            if (handled) {
+                event.preventDefault();
+                renderProgress();
+            }
+        });
+
+        /* ---------- Громкость ---------- */
+
+        let lastVolume = DEFAULT_VOLUME;
+
+        function loadVolume() {
+            const saved = safeStorageGet(VOLUME_KEY);
+            if (saved !== null) {
+                const parsed = parseFloat(saved);
+                if (Number.isFinite(parsed)) return clamp(parsed, 0, 1);
+            }
+            return DEFAULT_VOLUME;
+        }
+
+        function updateVolumeUI() {
+            const effective = audio.muted ? 0 : audio.volume;
+            const percent = Math.round(effective * 100);
+            volumeLevel.style.width = (effective * 100).toFixed(1) + '%';
+            volumeSlider.setAttribute('aria-valuenow', String(percent));
+            volumeSlider.setAttribute('aria-valuetext', percent + '%');
+
+            const muted = audio.muted || audio.volume === 0;
+            root.classList.toggle('is-muted', muted);
+            muteBtn.setAttribute('aria-pressed', String(muted));
+            const label = muted ? 'Включить звук' : 'Выключить звук';
+            muteBtn.setAttribute('aria-label', label);
+            muteBtn.title = label;
+        }
+
+        function setVolume(value, persist) {
+            const next = clamp(value, 0, 1);
+            audio.volume = next;
+            if (next > 0) {
+                audio.muted = false;
+                lastVolume = next;
+            }
+            if (persist) safeStorageSet(VOLUME_KEY, String(next));
+            updateVolumeUI();
+        }
+
+        function toggleMute() {
+            if (audio.muted || audio.volume === 0) {
+                audio.muted = false;
+                if (audio.volume === 0) {
+                    audio.volume = lastVolume > 0 ? lastVolume : DEFAULT_VOLUME;
+                }
+            } else {
+                lastVolume = audio.volume;
+                audio.muted = true;
+            }
+            updateVolumeUI();
+        }
+
+        bindSlider(volumeSlider, {
+            start: function (ratio) {
+                setVolume(ratio, false);
+            },
+            move: function (ratio) {
+                setVolume(ratio, false);
+            },
+            end: function () {
+                safeStorageSet(VOLUME_KEY, String(audio.volume));
+            }
+        });
+
+        volumeSlider.addEventListener('keydown', function (event) {
+            let next = null;
+            switch (event.key) {
+                case 'ArrowRight':
+                case 'ArrowUp':
+                    next = audio.volume + 0.05;
+                    break;
+                case 'ArrowLeft':
+                case 'ArrowDown':
+                    next = audio.volume - 0.05;
+                    break;
+                case 'Home':
+                    next = 0;
+                    break;
+                case 'End':
+                    next = 1;
+                    break;
+                default:
+                    return;
+            }
+            event.preventDefault();
+            if (audio.muted && next > 0) audio.muted = false;
+            setVolume(next, true);
+        });
+
+        /* ---------- Media Session ---------- */
+
+        function updateMediaSession(track) {
+            if (!('mediaSession' in navigator)) return;
+            try {
+                if ('MediaMetadata' in window) {
+                    navigator.mediaSession.metadata = new MediaMetadata({
+                        title: track.title,
+                        artist: track.artist,
+                        album: 'Persikvin'
+                    });
+                }
+            } catch (error) {
+                // ignore
+            }
+        }
+
+        function initMediaSession() {
+            if (!('mediaSession' in navigator)) return;
+            const handlers = {
+                play: function () {
+                    playAudio();
+                },
+                pause: function () {
+                    pauseAudio();
+                },
+                previoustrack: function () {
+                    prevTrack();
+                },
+                nexttrack: function () {
+                    nextTrack();
+                },
+                seekto: function (details) {
+                    if (typeof details.seekTime === 'number' && Number.isFinite(audio.duration)) {
+                        audio.currentTime = clamp(details.seekTime, 0, audio.duration);
+                        renderProgress();
+                    }
+                },
+                seekforward: function (details) {
+                    const offset = (details && details.seekOffset) || 10;
+                    if (Number.isFinite(audio.duration)) {
+                        audio.currentTime = Math.min(audio.duration, audio.currentTime + offset);
+                    }
+                },
+                seekbackward: function (details) {
+                    const offset = (details && details.seekOffset) || 10;
+                    audio.currentTime = Math.max(0, audio.currentTime - offset);
+                }
+            };
+            Object.keys(handlers).forEach(function (action) {
+                try {
+                    navigator.mediaSession.setActionHandler(action, handlers[action]);
+                } catch (error) {
+                    // some actions may be unsupported
+                }
+            });
+        }
+
+        /* ---------- Эффекты для breakcore ---------- */
+
+        const glitchCanvas = document.getElementById('fx-glitch');
+        const sourceCanvas = document.getElementById('math-canvas');
+        const glitchCtx = glitchCanvas ? glitchCanvas.getContext('2d') : null;
+        let fxActive = false;
+        let fxRaf = 0;
+        let fxLast = 0;
+        let fxWidth = 0;
+        let fxHeight = 0;
+
+        function resizeFx() {
+            if (!glitchCanvas) return;
+            fxWidth = glitchCanvas.width = Math.max(1, window.innerWidth);
+            fxHeight = glitchCanvas.height = Math.max(1, window.innerHeight);
+        }
+
+        function drawFx() {
+            if (!glitchCtx || !sourceCanvas || !sourceCanvas.width) return;
+            const w = fxWidth;
+            const h = fxHeight;
+            const sw = sourceCanvas.width;
+            const sh = sourceCanvas.height;
+            if (!sw || !sh) return;
+
+            glitchCtx.clearRect(0, 0, w, h);
+            glitchCtx.globalCompositeOperation = 'source-over';
+            glitchCtx.globalAlpha = 1;
+
+            // Лёгкое двоение всего кадра
+            if (Math.random() < 0.5) {
+                const offset = (Math.random() - 0.5) * 20;
+                glitchCtx.globalAlpha = 0.28;
+                glitchCtx.drawImage(sourceCanvas, 0, 0, sw, sh, offset, 0, w, h);
+                glitchCtx.globalAlpha = 1;
+            }
+
+            // Сорванные горизонтальные полосы
+            const slices = 2 + Math.floor(Math.random() * 4);
+            for (let i = 0; i < slices; i++) {
+                const sy = Math.random() * h;
+                const sliceH = 6 + Math.random() * Math.min(84, h * 0.1);
+                const dx = (Math.random() - 0.5) * (24 + Math.random() * 70);
+                const srcY = (sy / h) * sh;
+                const srcH = (sliceH / h) * sh;
+                glitchCtx.globalAlpha = 0.75 + Math.random() * 0.25;
+                glitchCtx.drawImage(sourceCanvas, 0, srcY, sw, srcH, dx, sy, w, sliceH);
+                glitchCtx.globalAlpha = 1;
+            }
+
+            // Цветные полосы
+            if (Math.random() < 0.55) {
+                const palette = [
+                    'rgba(255, 40, 90, ',
+                    'rgba(0, 230, 255, ',
+                    'rgba(255, 220, 60, ',
+                    'rgba(130, 80, 255, ',
+                    'rgba(60, 255, 130, '
+                ];
+                const bars = 1 + Math.floor(Math.random() * 4);
+                for (let i = 0; i < bars; i++) {
+                    const by = Math.random() * h;
+                    const bh = 1 + Math.random() * 9;
+                    const color = palette[Math.floor(Math.random() * palette.length)];
+                    glitchCtx.fillStyle = color + (0.12 + Math.random() * 0.2).toFixed(2) + ')';
+                    glitchCtx.fillRect(0, by, w, bh);
+                }
+            }
+
+            // Блочные артефакты или цифровой шум
+            if (Math.random() < 0.3) {
+                const blocks = 2 + Math.floor(Math.random() * 6);
+                const palette = [
+                    'rgba(255, 100, 120, ',
+                    'rgba(100, 240, 255, ',
+                    'rgba(255, 230, 110, ',
+                    'rgba(170, 120, 255, '
+                ];
+                for (let i = 0; i < blocks; i++) {
+                    const bw = 10 + Math.random() * 50;
+                    const bh = 4 + Math.random() * 22;
+                    const bx = Math.random() * Math.max(1, w - bw);
+                    const by = Math.random() * Math.max(1, h - bh);
+                    const dx = (Math.random() - 0.5) * 40;
+                    const dy = (Math.random() - 0.5) * 20;
+                    glitchCtx.fillStyle = palette[Math.floor(Math.random() * palette.length)] +
+                        (0.12 + Math.random() * 0.2).toFixed(2) + ')';
+                    glitchCtx.fillRect(bx, by, bw, bh);
+                    glitchCtx.drawImage(
+                        sourceCanvas,
+                        (bx / w) * sw, (by / h) * sh, (bw / w) * sw, (bh / h) * sh,
+                        bx + dx, by + dy, bw, bh
+                    );
+                }
+            } else if (Math.random() < 0.5) {
+                const specks = 40 + Math.floor(Math.random() * 60);
+                for (let i = 0; i < specks; i++) {
+                    const r = Math.round(Math.random() * 255);
+                    const g = Math.round(Math.random() * 255);
+                    const b = Math.round(Math.random() * 255);
+                    const alpha = (0.18 + Math.random() * 0.3).toFixed(2);
+                    glitchCtx.fillStyle = 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
+                    glitchCtx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 4, 1 + Math.random() * 2);
+                }
+            }
+
+            // Редкая цветовая заливка всего кадра
+            if (Math.random() < 0.08) {
+                glitchCtx.globalCompositeOperation = 'screen';
+                glitchCtx.fillStyle = Math.random() < 0.5
+                    ? 'rgba(255, 0, 90, 0.08)'
+                    : 'rgba(0, 220, 255, 0.08)';
+                glitchCtx.fillRect(0, 0, w, h);
+                glitchCtx.globalCompositeOperation = 'source-over';
+            }
+        }
+
+        function fxLoop(now) {
+            if (!fxActive) return;
+            fxRaf = window.requestAnimationFrame(fxLoop);
+            if (now - fxLast < 38) return;
+            fxLast = now;
+            drawFx();
+        }
+
+        function enableFx() {
+            if (fxActive || !glitchCanvas || !glitchCtx) return;
+            fxActive = true;
+            resizeFx();
+            document.body.classList.add('fx-on');
+            fxLast = 0;
+            fxRaf = window.requestAnimationFrame(fxLoop);
+        }
+
+        function disableFx() {
+            if (!fxActive) return;
+            fxActive = false;
+            document.body.classList.remove('fx-on');
+            window.cancelAnimationFrame(fxRaf);
+            if (glitchCtx && glitchCanvas) {
+                glitchCtx.clearRect(0, 0, glitchCanvas.width, glitchCanvas.height);
+            }
+        }
+
+        function updateEffects(track) {
+            const shouldEnable = Boolean(track.effect) ||
+                track.title.toLowerCase() === EFFECT_TRACK;
+            if (shouldEnable && !reducedMotion.matches) {
+                enableFx();
+            } else {
+                disableFx();
+            }
+        }
+
+        window.addEventListener('resize', function () {
+            if (fxActive) resizeFx();
+        }, { passive: true });
+
+        if (typeof reducedMotion.addEventListener === 'function') {
+            reducedMotion.addEventListener('change', function () {
+                updateEffects(TRACKS[trackIndex]);
+            });
+        }
+
+        /* ---------- События аудио и инициализация ---------- */
+
+        audio.addEventListener('play', function () {
+            setPlayingUI(true);
+        });
+        audio.addEventListener('pause', function () {
+            setPlayingUI(false);
+        });
+        audio.addEventListener('timeupdate', function () {
+            if (!isSeeking) renderProgress();
+        });
+        audio.addEventListener('loadedmetadata', handleDurationChange);
+        audio.addEventListener('durationchange', handleDurationChange);
+        audio.addEventListener('ended', function () {
+            selectTrack(trackIndex + 1, true);
+        });
+        audio.addEventListener('error', function () {
+            if (!audio.error) return;
+            root.classList.add('has-error');
+            currentArtistEl.textContent = 'Трек недоступен';
+            durationEl.textContent = '0:00';
+            setPlayingUI(false);
+        });
+
+        playPauseBtn.addEventListener('click', togglePlay);
+        prevBtn.addEventListener('click', prevTrack);
+        nextBtn.addEventListener('click', nextTrack);
+        muteBtn.addEventListener('click', toggleMute);
+
+        renderPlaylist();
+        audio.volume = loadVolume();
+        lastVolume = audio.volume > 0 ? audio.volume : DEFAULT_VOLUME;
+        updateVolumeUI();
+        selectTrack(0, false);
+        setPlayingUI(false);
+        initMediaSession();
+
+        window.PlayerAPI = { pause: pauseAudio };
     }
-    
-    requestAnimationFrame(animateGlitch);
-}
+
+    window.initPlayer = initPlayer;
+})();
